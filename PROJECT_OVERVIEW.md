@@ -112,6 +112,7 @@ The first playable version should include:
 - Review a separate scorecard for every completed course round
 - Export local data as a backup file
 - Import a previously exported backup
+- Export or import one portable course without replacing the existing library
 - Work without a backend or account
 
 ## Local-first architecture

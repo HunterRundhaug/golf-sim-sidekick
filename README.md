@@ -41,6 +41,7 @@ The deployable static site is written to `dist/`. It can be hosted by any static
 - Shot editing, undo, and hole restart
 - IndexedDB autosave
 - JSON backup export and import, including hole images
+- Portable single-course export/import that merges into an existing library
 - Responsive desktop and mobile layouts
 
 ## Local data

@@ -4,6 +4,7 @@ import {
   type AppData,
   type Course,
   type CourseRound,
+  type Hole,
   type LocalPlayer,
   type Round,
   type Shot,
@@ -137,12 +138,57 @@ export const exportAppData = (data: AppData) => {
   URL.revokeObjectURL(link.href)
 }
 
-export const readBackup = async (file: File): Promise<AppData> => {
-  const parsed = JSON.parse(await file.text()) as Partial<Omit<AppData, 'version'>> & { version?: number }
+export type CourseBundle = {
+  kind: 'fairway-plot-course'
+  version: 1
+  exportedAt: string
+  course: Course
+  holes: Hole[]
+}
+
+export type ImportPayload =
+  | { kind: 'app'; data: AppData }
+  | { kind: 'course'; data: CourseBundle }
+
+export const exportCourse = (course: Course, allHoles: Hole[]) => {
+  const holesById = new Map(allHoles.map((hole) => [hole.id, hole]))
+  const holes = course.holeIds.map((id) => holesById.get(id)).filter((hole): hole is Hole => Boolean(hole))
+  if (!holes.length) throw new Error('This course has no saved holes to export.')
+  const bundle: CourseBundle = {
+    kind: 'fairway-plot-course',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    course: { ...course, holeIds: holes.map((hole) => hole.id) },
+    holes,
+  }
+  const safeName = course.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'course'
+  const blob = new Blob([JSON.stringify(bundle)], { type: 'application/json' })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = `fairway-plot-course-${safeName}.json`
+  link.click()
+  URL.revokeObjectURL(link.href)
+}
+
+export const readImportFile = async (file: File): Promise<ImportPayload> => {
+  const parsed = JSON.parse(await file.text()) as Partial<Omit<AppData, 'version'>> & Partial<CourseBundle> & { version?: number }
+  if (parsed.kind === 'fairway-plot-course') {
+    const course = parsed.course as Course | undefined
+    const holes = parsed.holes as Hole[] | undefined
+    if (parsed.version !== 1 || !course || typeof course.id !== 'string' || typeof course.name !== 'string' || !Array.isArray(course.holeIds) || !Array.isArray(holes)) {
+      throw new Error('This is not a valid Fairway Plot course file.')
+    }
+    const holesById = new Map(holes.filter((hole) => hole && typeof hole.id === 'string').map((hole) => [hole.id, hole]))
+    const orderedHoles = course.holeIds.map((id) => holesById.get(id)).filter((hole): hole is Hole => Boolean(hole))
+    if (!orderedHoles.length || orderedHoles.length !== course.holeIds.length) {
+      throw new Error('This course file is missing one or more hole maps.')
+    }
+    return { kind: 'course', data: { kind: 'fairway-plot-course', version: 1, exportedAt: parsed.exportedAt ?? new Date().toISOString(), course, holes: orderedHoles } }
+  }
   if ((parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) || !Array.isArray(parsed.holes) || !Array.isArray(parsed.rounds)) {
     throw new Error('This is not a valid Fairway Plot backup.')
   }
-  return normalizeAppData(parsed)
+  return { kind: 'app', data: normalizeAppData(parsed) }
 }
 
 export const prepareImage = (file: File): Promise<{

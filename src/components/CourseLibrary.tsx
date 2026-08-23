@@ -14,6 +14,7 @@ type Props = {
   onSaveCourse: (course: Course) => void
   onDeleteCourse: (course: Course) => void
   onPlayCourse: (course: Course) => void
+  onExportCourse: (course: Course) => void
   onResumeCourse: () => void
   onPlaySingle: () => void
 }
@@ -30,6 +31,7 @@ export default function CourseLibrary({
   onSaveCourse,
   onDeleteCourse,
   onPlayCourse,
+  onExportCourse,
   onResumeCourse,
   onPlaySingle,
 }: Props) {
@@ -112,7 +114,7 @@ export default function CourseLibrary({
       <main className="library-page page-width">
         <div className="section-heading">
           <div><span className="eyebrow">Hole playlists</span><h1>Courses</h1><p>Arrange saved holes into a course, then play them in order with a running scorecard.</p></div>
-          <div className="section-heading-actions"><button className="button ghost" onClick={onPlaySingle}>Play single hole</button><button className="button primary" onClick={beginCreate} disabled={!holes.length}>＋ Build course</button></div>
+          <div className="section-heading-actions"><button className="text-button" onClick={onImport}>Import course</button><button className="button ghost" onClick={onPlaySingle}>Play single hole</button><button className="button primary" onClick={beginCreate} disabled={!holes.length}>＋ Build course</button></div>
         </div>
 
         {activeCourseRound && (
@@ -173,7 +175,7 @@ export default function CourseLibrary({
                     <p>{courseHoles.length} hole{courseHoles.length === 1 ? '' : 's'} · Par {totalPar}</p>
                     <ol>{courseHoles.slice(0, 5).map((hole, index) => <li key={hole.id}><b>{index + 1}</b><span>{hole.name}</span><small>Par {hole.par}</small></li>)}</ol>
                     {courseHoles.length > 5 && <small className="more-holes">+ {courseHoles.length - 5} more</small>}
-                    <div className="course-card-actions"><button className="button primary" onClick={() => onPlayCourse(course)} disabled={!courseHoles.length}>Play course →</button><button className="text-button" onClick={() => beginEdit(course)}>Edit</button><button className="text-button danger" onClick={() => onDeleteCourse(course)}>Delete</button></div>
+                    <div className="course-card-actions"><button className="button primary" onClick={() => onPlayCourse(course)} disabled={!courseHoles.length}>Play course →</button><button className="text-button" onClick={() => onExportCourse(course)}>Export</button><button className="text-button" onClick={() => beginEdit(course)}>Edit</button><button className="text-button danger" onClick={() => onDeleteCourse(course)}>Delete</button></div>
                   </div>
                 </article>
               )

@@ -4,7 +4,7 @@ import CourseLibrary from './components/CourseLibrary'
 import PlayView from './components/PlayView'
 import SetupView from './components/SetupView'
 import StatsView from './components/StatsView'
-import { exportAppData, loadAppData, readBackup, saveAppData } from './storage'
+import { exportAppData, exportCourse, loadAppData, readImportFile, saveAppData, type CourseBundle } from './storage'
 import { emptyAppData, PLAYER_COLORS, type AppData, type Course, type CourseRound, type Hole, type LocalPlayer, type Round } from './types'
 
 type AppView = 'play' | 'courses' | 'stats'
@@ -278,19 +278,61 @@ export default function App() {
     }
   }
 
+  const mergeImportedCourse = (bundle: CourseBundle) => {
+    setData((current) => {
+      const importedHoleIds = new Set(bundle.holes.map((hole) => hole.id))
+      const courseRoundIds = new Set(current.courseRounds.flatMap((courseRound) => courseRound.roundIds))
+      const holes = [
+        ...current.holes.map((hole) => importedHoleIds.has(hole.id) ? bundle.holes.find((item) => item.id === hole.id)! : hole),
+        ...bundle.holes.filter((hole) => !current.holes.some((item) => item.id === hole.id)),
+      ]
+      const newRounds = bundle.holes
+        .filter((hole) => !current.rounds.some((round) => round.holeId === hole.id && !courseRoundIds.has(round.id)))
+        .map((hole) => createRound(hole.id))
+      return {
+        ...current,
+        holes,
+        rounds: [...current.rounds, ...newRounds],
+        courses: current.courses.some((course) => course.id === bundle.course.id)
+          ? current.courses.map((course) => course.id === bundle.course.id ? bundle.course : course)
+          : [...current.courses, bundle.course],
+      }
+    })
+    setShowSetup(false)
+    setView('courses')
+    setNotice(`${bundle.course.name} imported with ${bundle.holes.length} hole${bundle.holes.length === 1 ? '' : 's'}.`)
+  }
+
+  const importFile = async (file: File) => {
+    const imported = await readImportFile(file)
+    if (imported.kind === 'course') {
+      mergeImportedCourse(imported.data)
+      return
+    }
+    if (!window.confirm('Replace the locally stored holes, courses, rounds, and scorecards with this backup?')) return
+    setData(imported.data)
+    setShowSetup(false)
+    setView('play')
+    setNotice('Backup imported successfully.')
+  }
+
   const importBackup = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     try {
-      const imported = await readBackup(file)
-      if (!window.confirm('Replace the locally stored holes and rounds with this backup?')) return
-      setData(imported)
-      setShowSetup(false)
-      setView('play')
-      setNotice('Backup imported successfully.')
+      await importFile(file)
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : 'The backup could not be imported.')
+      setNotice(caught instanceof Error ? caught.message : 'The file could not be imported.')
+    }
+  }
+
+  const exportSingleCourse = (course: Course) => {
+    try {
+      exportCourse(course, data.holes)
+      setNotice(`${course.name} course file exported.`)
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : 'The course could not be exported.')
     }
   }
 
@@ -338,6 +380,7 @@ export default function App() {
           onSaveCourse={saveCourse}
           onDeleteCourse={deleteCourse}
           onPlayCourse={playCourse}
+          onExportCourse={exportSingleCourse}
           onResumeCourse={resumeCourse}
           onPlaySingle={playSingleHole}
         />
