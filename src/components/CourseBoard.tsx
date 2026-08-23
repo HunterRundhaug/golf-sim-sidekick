@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { angleBetween, currentBall, pinWorld, radiansToDegrees, worldToImage } from '../math'
 import type { Hole, LocalPlayer, Point, Shot } from '../types'
 
@@ -8,7 +8,8 @@ type Props = {
   players: LocalPlayer[]
   activePlayerId: string
   activePlayerName: string
-  shotNumber: number
+  totalStrokes: number
+  scoreToPar: string
   remainingYards: number
   aimOrigin: Point
   aimAngle: number
@@ -22,7 +23,8 @@ export default function CourseBoard({
   players,
   activePlayerId,
   activePlayerName,
-  shotNumber,
+  totalStrokes,
+  scoreToPar,
   remainingYards,
   aimOrigin,
   aimAngle,
@@ -31,6 +33,9 @@ export default function CourseBoard({
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [dragging, setDragging] = useState(false)
+  const [animatedShotId, setAnimatedShotId] = useState<string | null>(null)
+  const knownShotIds = useRef(new Set(shots.map((shot) => shot.id)))
+  const knownPlayerId = useRef(activePlayerId)
   const originImage = worldToImage(hole, aimOrigin)
   const aimLengthYards = Math.max(45, Math.min(100, hole.distanceYards * 0.28))
   const aimEnd = worldToImage(hole, {
@@ -40,6 +45,21 @@ export default function CourseBoard({
   const pin = pinWorld(hole)
   const gridSize = 25 / hole.yardsPerPixel
   const activePlayerColor = players.find((player) => player.id === activePlayerId)?.color ?? '#cfff32'
+
+  useEffect(() => {
+    if (knownPlayerId.current !== activePlayerId) {
+      knownPlayerId.current = activePlayerId
+      knownShotIds.current = new Set(shots.map((shot) => shot.id))
+      setAnimatedShotId(null)
+      return
+    }
+    const addedShot = shots.find((shot) => !knownShotIds.current.has(shot.id))
+    knownShotIds.current = new Set(shots.map((shot) => shot.id))
+    if (!addedShot) return
+    setAnimatedShotId(addedShot.id)
+    const timeout = window.setTimeout(() => setAnimatedShotId(null), 850)
+    return () => window.clearTimeout(timeout)
+  }, [activePlayerId, shots])
 
   const eventPoint = (event: PointerEvent<SVGSVGElement>): Point | null => {
     const svg = svgRef.current
@@ -67,7 +87,8 @@ export default function CourseBoard({
     <div className="course-board-shell">
       <div className="course-hud" style={{ '--active-player-color': activePlayerColor } as CSSProperties}>
         <div className="course-hud-player"><i /><span><small>Active player</small><strong>{activePlayerName}</strong></span></div>
-        <div className="course-hud-stat"><small>Playing</small><strong>{shotNumber}</strong><span>shot</span></div>
+        <div className="course-hud-stat"><small>Total</small><strong>{totalStrokes}</strong><span>strokes</span></div>
+        <div className="course-hud-stat score"><small>Score</small><strong>{scoreToPar}</strong><span>to par</span></div>
         <div className="course-hud-stat primary"><small>To pin</small><strong>{Math.round(remainingYards)}</strong><span>yards</span></div>
       </div>
       <svg
@@ -131,7 +152,7 @@ export default function CourseBoard({
             y: shot.start.y + Math.sin(shot.aimAngle) * shot.forwardYards,
           })
           return (
-            <g key={shot.id}>
+            <g key={shot.id} className={shot.id === animatedShotId ? 'latest-shot' : undefined}>
               <line x1={start.x} y1={start.y} x2={intended.x} y2={intended.y} className="historic-aim" />
               <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} className="shot-path" />
               <circle cx={end.x} cy={end.y} r="13" className="shot-marker" style={{ stroke: activePlayerColor }} filter="url(#marker-shadow)" />
@@ -155,8 +176,10 @@ export default function CourseBoard({
           className="active-aim"
           markerEnd="url(#aim-arrow)"
         />
-        <circle cx={originImage.x} cy={originImage.y} r="10" className="current-ball-halo" style={{ stroke: activePlayerColor }} />
-        <circle cx={originImage.x} cy={originImage.y} r="5" className="current-ball" style={{ fill: activePlayerColor }} />
+        <g key={`current-ball-${shots[shots.length - 1]?.id ?? 'tee'}`} className={shots[shots.length - 1]?.id === animatedShotId ? 'current-ball-arrival' : undefined}>
+          <circle cx={originImage.x} cy={originImage.y} r="10" className="current-ball-halo" style={{ stroke: activePlayerColor }} />
+          <circle cx={originImage.x} cy={originImage.y} r="5" className="current-ball" style={{ fill: activePlayerColor }} />
+        </g>
       </svg>
       <div className="map-hint">Drag anywhere to aim · {Math.round(radiansToDegrees(aimAngle))}°</div>
       <div className="map-scale">Grid: 25 yd</div>

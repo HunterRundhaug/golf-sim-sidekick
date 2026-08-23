@@ -1,11 +1,22 @@
-import { emptyAppData, PLAYER_COLORS, type AppData, type LocalPlayer, type Round, type Shot } from './types'
+import {
+  emptyAppData,
+  PLAYER_COLORS,
+  type AppData,
+  type Course,
+  type CourseRound,
+  type LocalPlayer,
+  type Round,
+  type Shot,
+} from './types'
 
 const DB_NAME = 'fairway-plot'
 const STORE_NAME = 'app-data'
 const STATE_KEY = 'state'
 
+type LegacyPlayer = Omit<LocalPlayer, 'puttingStrokes'> & { puttingStrokes?: number }
+
 type LegacyRound = Omit<Round, 'players' | 'activePlayerId'> & {
-  players?: LocalPlayer[]
+  players?: LegacyPlayer[]
   activePlayerId?: string
   shots?: Shot[]
 }
@@ -16,6 +27,7 @@ const normalizeRound = (round: LegacyRound): Round => {
       ...player,
       color: player.color || PLAYER_COLORS[index % PLAYER_COLORS.length],
       shots: Array.isArray(player.shots) ? player.shots : [],
+      puttingStrokes: Number.isInteger(player.puttingStrokes) && player.puttingStrokes! >= 0 ? player.puttingStrokes! : 0,
     }))
     return {
       ...round,
@@ -31,48 +43,78 @@ const normalizeRound = (round: LegacyRound): Round => {
     name: 'Player 1',
     color: PLAYER_COLORS[0],
     shots: Array.isArray(round.shots) ? round.shots : [],
+    puttingStrokes: 0,
   }
   const { shots: _legacyShots, ...rest } = round
   return { ...rest, players: [player], activePlayerId: player.id }
 }
 
 const normalizeAppData = (value: unknown): AppData => {
-  const parsed = value as Partial<AppData> & { rounds?: LegacyRound[] }
+  const parsed = value as Partial<AppData> & {
+    rounds?: LegacyRound[]
+    courses?: Course[]
+    courseRounds?: CourseRound[]
+  }
   if (!parsed || !Array.isArray(parsed.holes) || !Array.isArray(parsed.rounds)) return emptyAppData
   return {
-    version: 2,
+    version: 3,
     holes: parsed.holes,
     rounds: parsed.rounds.map(normalizeRound),
+    courses: Array.isArray(parsed.courses)
+      ? parsed.courses.filter((course) => course && typeof course.id === 'string' && Array.isArray(course.holeIds))
+      : [],
+    courseRounds: Array.isArray(parsed.courseRounds)
+      ? parsed.courseRounds.filter((courseRound) => (
+        courseRound
+        && typeof courseRound.id === 'string'
+        && Array.isArray(courseRound.holes)
+        && Array.isArray(courseRound.roundIds)
+      ))
+      : [],
     activeHoleId: parsed.activeHoleId ?? null,
     activeRoundId: parsed.activeRoundId ?? null,
+    activeCourseRoundId: parsed.activeCourseRoundId ?? null,
   }
 }
 
-const openDatabase = (): Promise<IDBDatabase> =>
-  new Promise((resolve, reject) => {
+let databasePromise: Promise<IDBDatabase> | null = null
+
+const openDatabase = (): Promise<IDBDatabase> => {
+  if (databasePromise) return databasePromise
+
+  databasePromise = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1)
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME)
       }
     }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const database = request.result
+      database.onversionchange = () => {
+        database.close()
+        databasePromise = null
+      }
+      resolve(database)
+    }
+    request.onerror = () => {
+      databasePromise = null
+      reject(request.error)
+    }
   })
 
+  return databasePromise
+}
+
 export const loadAppData = async (): Promise<AppData> => {
-  try {
-    const database = await openDatabase()
-    return await new Promise((resolve, reject) => {
-      const transaction = database.transaction(STORE_NAME, 'readonly')
-      const request = transaction.objectStore(STORE_NAME).get(STATE_KEY)
-      request.onsuccess = () => resolve(normalizeAppData(request.result))
-      request.onerror = () => reject(request.error)
-      transaction.oncomplete = () => database.close()
-    })
-  } catch {
-    return emptyAppData
-  }
+  const database = await openDatabase()
+  return await new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, 'readonly')
+    const request = transaction.objectStore(STORE_NAME).get(STATE_KEY)
+    request.onsuccess = () => resolve(normalizeAppData(request.result))
+    request.onerror = () => reject(request.error)
+    transaction.onabort = () => reject(transaction.error)
+  })
 }
 
 export const saveAppData = async (data: AppData): Promise<void> => {
@@ -80,11 +122,9 @@ export const saveAppData = async (data: AppData): Promise<void> => {
   await new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, 'readwrite')
     transaction.objectStore(STORE_NAME).put(data, STATE_KEY)
-    transaction.oncomplete = () => {
-      database.close()
-      resolve()
-    }
+    transaction.oncomplete = () => resolve()
     transaction.onerror = () => reject(transaction.error)
+    transaction.onabort = () => reject(transaction.error)
   })
 }
 
@@ -99,7 +139,7 @@ export const exportAppData = (data: AppData) => {
 
 export const readBackup = async (file: File): Promise<AppData> => {
   const parsed = JSON.parse(await file.text()) as Partial<Omit<AppData, 'version'>> & { version?: number }
-  if ((parsed.version !== 1 && parsed.version !== 2) || !Array.isArray(parsed.holes) || !Array.isArray(parsed.rounds)) {
+  if ((parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) || !Array.isArray(parsed.holes) || !Array.isArray(parsed.rounds)) {
     throw new Error('This is not a valid Fairway Plot backup.')
   }
   return normalizeAppData(parsed)

@@ -32,6 +32,7 @@ export type LocalPlayer = {
   name: string
   color: string
   shots: Shot[]
+  puttingStrokes: number
 }
 
 export type Round = {
@@ -44,20 +45,54 @@ export type Round = {
   completedAt?: string
 }
 
+export type Course = {
+  id: string
+  name: string
+  holeIds: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type CourseHoleSnapshot = {
+  holeId: string
+  name: string
+  holeNumber: number
+  par: number
+}
+
+export type CourseRound = {
+  id: string
+  courseId: string
+  courseName: string
+  holes: CourseHoleSnapshot[]
+  roundIds: string[]
+  currentHoleIndex: number
+  status: 'active' | 'paused' | 'completed' | 'abandoned'
+  startedAt: string
+  updatedAt: string
+  completedAt?: string
+}
+
 export type AppData = {
-  version: 2
+  version: 3
   holes: Hole[]
   rounds: Round[]
+  courses: Course[]
+  courseRounds: CourseRound[]
   activeHoleId: string | null
   activeRoundId: string | null
+  activeCourseRoundId: string | null
 }
 
 export const emptyAppData: AppData = {
-  version: 2,
+  version: 3,
   holes: [],
   rounds: [],
+  courses: [],
+  courseRounds: [],
   activeHoleId: null,
   activeRoundId: null,
+  activeCourseRoundId: null,
 }
 
 export const PLAYER_COLORS = ['#cfff32', '#49d9ff', '#ff6238', '#b88cff'] as const

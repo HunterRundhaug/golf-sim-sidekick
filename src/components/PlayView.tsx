@@ -7,8 +7,11 @@ import {
   pointFromShot,
   recalculateShots,
 } from '../math'
-import { PLAYER_COLORS, type Hole, type LocalPlayer, type Round, type Shot } from '../types'
+import { PLAYER_COLORS, type CourseRound, type Hole, type LocalPlayer, type Round, type Shot } from '../types'
+import AppHeader from './AppHeader'
 import CourseBoard from './CourseBoard'
+
+const toParLabel = (value: number) => value === 0 ? 'E' : value > 0 ? `+${value}` : String(value)
 
 type Props = {
   hole: Hole
@@ -21,6 +24,11 @@ type Props = {
   onUpdateRound: (round: Round) => void
   onExport: () => void
   onImport: () => void
+  onNavigate: (view: 'play' | 'courses' | 'stats') => void
+  courseContext?: { courseRound: CourseRound; rounds: Round[] }
+  rosterLocked?: boolean
+  onCompleteHole?: () => void
+  onExitCourse?: () => void
 }
 
 export default function PlayView({
@@ -34,8 +42,13 @@ export default function PlayView({
   onUpdateRound,
   onExport,
   onImport,
+  onNavigate,
+  courseContext,
+  rosterLocked = false,
+  onCompleteHole,
+  onExitCourse,
 }: Props) {
-  const [showGrid, setShowGrid] = useState(true)
+  const [showGrid, setShowGrid] = useState(false)
   const [forward, setForward] = useState('')
   const [sideways, setSideways] = useState('0')
   const [side, setSide] = useState<'left' | 'right'>('right')
@@ -76,6 +89,16 @@ export default function PlayView({
     onUpdateRound({
       ...round,
       players: round.players.map((player) => player.id === activePlayer.id ? { ...player, shots: nextShots } : player),
+      updatedAt: new Date().toISOString(),
+    })
+  }
+
+  const updatePuttingStrokes = (delta: number) => {
+    onUpdateRound({
+      ...round,
+      players: round.players.map((player) => player.id === activePlayer.id
+        ? { ...player, puttingStrokes: Math.max(0, player.puttingStrokes + delta) }
+        : player),
       updatedAt: new Date().toISOString(),
     })
   }
@@ -125,15 +148,19 @@ export default function PlayView({
   }
 
   const restartPlayer = () => {
-    if (shots.length && !window.confirm(`Restart ${activePlayer.name} and remove their recorded shots?`)) return
-    updateActiveShots([])
+    if ((shots.length || activePlayer.puttingStrokes) && !window.confirm(`Restart ${activePlayer.name} and remove their recorded strokes?`)) return
+    onUpdateRound({
+      ...round,
+      players: round.players.map((player) => player.id === activePlayer.id ? { ...player, shots: [], puttingStrokes: 0 } : player),
+      updatedAt: new Date().toISOString(),
+    })
     resetForm([])
   }
 
   const restartAll = () => {
-    const hasShots = round.players.some((player) => player.shots.length)
-    if (hasShots && !window.confirm('Restart this hole for every player and remove all recorded shots?')) return
-    const players = round.players.map((player) => ({ ...player, shots: [] }))
+    const hasStrokes = round.players.some((player) => player.shots.length || player.puttingStrokes)
+    if (hasStrokes && !window.confirm('Restart this hole for every player and remove all recorded strokes?')) return
+    const players = round.players.map((player) => ({ ...player, shots: [], puttingStrokes: 0 }))
     onUpdateRound({ ...round, players, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
     resetForm([])
   }
@@ -161,6 +188,7 @@ export default function PlayView({
       name: `Player ${playerNumber}`,
       color: PLAYER_COLORS[round.players.length],
       shots: [],
+      puttingStrokes: 0,
     }
     onUpdateRound({ ...round, players: [...round.players, player], activePlayerId: player.id, updatedAt: new Date().toISOString() })
   }
@@ -177,7 +205,8 @@ export default function PlayView({
 
   const removePlayer = (player: LocalPlayer) => {
     if (round.players.length === 1) return
-    if (player.shots.length && !window.confirm(`Remove ${player.name} and their ${player.shots.length} recorded shot${player.shots.length === 1 ? '' : 's'}?`)) return
+    const recordedStrokes = player.shots.length + player.puttingStrokes
+    if (recordedStrokes && !window.confirm(`Remove ${player.name} and their ${recordedStrokes} recorded stroke${recordedStrokes === 1 ? '' : 's'}?`)) return
     const players = round.players.filter((item) => item.id !== player.id)
     onUpdateRound({
       ...round,
@@ -187,49 +216,83 @@ export default function PlayView({
     })
   }
 
+  const scoreFor = (player: LocalPlayer) => player.shots.length + player.puttingStrokes
+  const allPlayersHaveScore = round.players.every((player) => scoreFor(player) > 0)
+  const courseHoleIndex = courseContext?.courseRound.currentHoleIndex ?? -1
+  const courseScoreFor = (playerId: string) => {
+    if (!courseContext) {
+      const player = round.players.find((item) => item.id === playerId)
+      const strokes = player ? scoreFor(player) : 0
+      return { strokes, toPar: strokes ? strokes - hole.par : 0 }
+    }
+    let strokes = 0
+    let parPlayed = 0
+    courseContext.rounds.slice(0, courseHoleIndex + 1).forEach((holeRound, index) => {
+      const player = holeRound.players.find((item) => item.id === playerId)
+      const holeStrokes = player ? scoreFor(player) : 0
+      const countsTowardScore = Boolean(holeRound.completedAt) || (index === courseHoleIndex && holeStrokes > 0)
+      if (!countsTowardScore) return
+      strokes += holeStrokes
+      parPlayed += courseContext.courseRound.holes[index].par
+    })
+    return { strokes, toPar: strokes - parPlayed }
+  }
+  const activeCourseScore = courseScoreFor(activePlayer.id)
+  const activeHoleStrokes = scoreFor(activePlayer)
+  const activeHoleToPar = activeHoleStrokes ? activeHoleStrokes - hole.par : 0
+
   return (
     <>
-      <header className="app-header">
-        <div className="page-width header-inner">
-          <div className="brand"><span className="brand-mark">FP</span><span><strong>Fairway Plot</strong><small>Simulator shot tracker</small></span></div>
-          <nav className="header-actions" aria-label="App actions">
-            <span className="save-status"><i />{saveStatus}</span>
-            <button className="text-button" onClick={onImport}>Import</button>
-            <button className="text-button" onClick={onExport}>Export</button>
-            <button className="button primary small" onClick={onNewHole}>＋ New hole</button>
-          </nav>
-        </div>
-      </header>
+      <AppHeader activeView="play" saveStatus={saveStatus} onNavigate={onNavigate} onNewHole={onNewHole} onImport={onImport} onExport={onExport} />
 
       <main className="play-page page-width">
         <section className="hole-toolbar">
           <div>
-            <span className="eyebrow">Now playing</span>
+            <span className="eyebrow">{courseContext ? `${courseContext.courseRound.courseName} · Hole ${courseHoleIndex + 1} of ${courseContext.courseRound.holes.length}` : 'Now playing'}</span>
             <div className="hole-title-row">
-              <select className="hole-selector" value={hole.id} onChange={(event) => onSelectHole(event.target.value)} aria-label="Select hole">
-                {holes.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-              </select>
+              {courseContext ? <h1 className="course-hole-title">{hole.name}</h1> : (
+                <select className="hole-selector" value={hole.id} onChange={(event) => onSelectHole(event.target.value)} aria-label="Select hole">
+                  {holes.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
+                </select>
+              )}
               <button className="edit-hole-button" onClick={onEditHole} aria-label={`Edit ${hole.name}`}>Edit hole</button>
             </div>
             <p>Hole {hole.holeNumber} · Par {hole.par} · {Math.round(hole.distanceYards)} yards</p>
           </div>
+          {courseContext && <button className="button ghost" onClick={onExitCourse}>Switch to single-hole play</button>}
         </section>
 
+        {courseContext && (
+          <section className="course-progress-panel">
+            <div className="course-progress-track" aria-label="Course progress">
+              {courseContext.courseRound.holes.map((item, index) => (
+                <span key={`${item.holeId}-${index}`} className={index < courseHoleIndex ? 'complete' : index === courseHoleIndex ? 'current' : ''} title={`${index + 1}. ${item.name}`}><b>{index + 1}</b><small>{item.par}</small></span>
+              ))}
+            </div>
+            <div className="course-running-scores">
+              {round.players.map((player) => {
+                const courseScore = courseScoreFor(player.id)
+                return <span key={player.id} style={{ '--player-color': player.color } as CSSProperties}><i /><b>{player.name}</b><strong>{courseScore.strokes}</strong><small>{toParLabel(courseScore.toPar)}</small></span>
+              })}
+            </div>
+          </section>
+        )}
+
         <section className="player-roster" aria-label="Local players">
-          <div className="roster-label"><span className="eyebrow">Local party</span><small>Select the golfer taking the next shot</small></div>
+          <div className="roster-label"><span className="eyebrow">Local party</span><small>{courseContext && !rosterLocked ? 'Add everyone before finishing hole one' : 'Select the golfer taking the next shot'}</small></div>
           <div className="player-chips">
             {round.players.map((player) => (
               <div className={`player-chip ${player.id === activePlayer.id ? 'active' : ''}`} key={player.id} style={{ '--player-color': player.color } as CSSProperties}>
                 <button className="player-switch" onClick={() => switchPlayer(player.id)}>
                   <i />
-                  <span><strong>{player.name}</strong><small>{player.shots.length ? `${player.shots.length} shot${player.shots.length === 1 ? '' : 's'}` : 'On tee'}</small></span>
+                  <span><strong>{player.name}</strong><small>{scoreFor(player) ? `${scoreFor(player)} stroke${scoreFor(player) === 1 ? '' : 's'}` : 'On tee'}</small></span>
                   {player.id === activePlayer.id && <b>Active</b>}
                 </button>
-                <button className="player-tool" onClick={() => renamePlayer(player)} aria-label={`Rename ${player.name}`}>✎</button>
-                {round.players.length > 1 && <button className="player-tool remove" onClick={() => removePlayer(player)} aria-label={`Remove ${player.name}`}>×</button>}
+                {!rosterLocked && <button className="player-tool" onClick={() => renamePlayer(player)} aria-label={`Rename ${player.name}`}>✎</button>}
+                {!rosterLocked && round.players.length > 1 && <button className="player-tool remove" onClick={() => removePlayer(player)} aria-label={`Remove ${player.name}`}>×</button>}
               </div>
             ))}
-            <button className="add-player-button" onClick={addPlayer} disabled={round.players.length >= PLAYER_COLORS.length}>＋ Add player</button>
+            {!rosterLocked && <button className="add-player-button" onClick={addPlayer} disabled={round.players.length >= PLAYER_COLORS.length}>＋ Add player</button>}
           </div>
         </section>
 
@@ -241,7 +304,8 @@ export default function PlayView({
               players={round.players}
               activePlayerId={activePlayer.id}
               activePlayerName={activePlayer.name}
-              shotNumber={shots.length + 1}
+              totalStrokes={activeCourseScore.strokes}
+              scoreToPar={toParLabel(activeCourseScore.toPar)}
               remainingYards={remaining}
               aimOrigin={aimOrigin}
               aimAngle={aimAngle}
@@ -279,6 +343,24 @@ export default function PlayView({
                 {formError && <p className="error-message">{formError}</p>}
                 <button className="button accent full" type="submit">{editingIndex === null ? 'Plot shot' : 'Update shot'} <span>→</span></button>
               </form>
+            </section>
+
+            <section className="panel putting-panel">
+              <div className="putting-heading">
+                <div><span className="eyebrow">At the green</span><h2>Finish the hole</h2></div>
+                <span className="hole-score-total"><strong>{activeHoleStrokes}</strong><b>strokes</b><em className={activeHoleToPar <= 0 ? 'good' : ''}>{toParLabel(activeHoleToPar)}</em></span>
+              </div>
+              <div className="putting-controls simple">
+                <span><small>Added strokes</small><strong>{activePlayer.puttingStrokes}</strong></span>
+                <button className="putting-minus" onClick={() => updatePuttingStrokes(-1)} disabled={!activePlayer.puttingStrokes} aria-label="Remove one added stroke">−</button>
+                <button className="button primary" onClick={() => updatePuttingStrokes(1)}>＋ Add stroke</button>
+              </div>
+              {courseContext && (
+                <div className="finish-hole-block">
+                  <small>{allPlayersHaveScore ? 'All players scored' : 'Every player needs a stroke'}</small>
+                  <button className="button accent" onClick={onCompleteHole} disabled={!allPlayersHaveScore}>{courseHoleIndex === courseContext.courseRound.holes.length - 1 ? 'Complete round →' : `Finish hole ${courseHoleIndex + 1} →`}</button>
+                </div>
+              )}
             </section>
 
             <section className="panel shot-history">

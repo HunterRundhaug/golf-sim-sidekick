@@ -60,7 +60,8 @@ export default function SetupView({ initialHole, onCancel, onSave }: Props) {
     const point = svg.createSVGPoint()
     point.x = event.clientX
     point.y = event.clientY
-    return point.matrixTransform(matrix.inverse())
+    const transformed = point.matrixTransform(matrix.inverse())
+    return { x: transformed.x, y: transformed.y }
   }
 
   const placeMarker = (event: PointerEvent<SVGSVGElement>) => {
@@ -96,8 +97,8 @@ export default function SetupView({ initialHole, onCancel, onSave }: Props) {
       imageData: image.data,
       imageWidth: image.width,
       imageHeight: image.height,
-      teeImage: tee,
-      pinImage: pin,
+      teeImage: { x: tee.x, y: tee.y },
+      pinImage: { x: pin.x, y: pin.y },
       distanceYards,
       yardsPerPixel: distanceYards / pixelDistance,
       teeAimAngle: angleBetween(tee, aimTarget),

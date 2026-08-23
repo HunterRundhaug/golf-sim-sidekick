@@ -31,6 +31,10 @@ The deployable static site is written to `dist/`. It can be hosted by any static
 - Adjustable aim line for every shot
 - Up to four local players with manual active-player switching
 - Separate ball positions, shot histories, and player colors
+- Reusable courses made from ordered saved holes
+- Persistent multi-hole course rounds and running scorecards
+- Manual putting-stroke controls for finishing each hole
+- Separate saved scorecards for every completed course round
 - Forward and left/right simulator result entry
 - Yard-based shot plotting independent of image resolution
 - Remaining distance and shot history

@@ -106,6 +106,10 @@ The first playable version should include:
 - Undo or edit shots
 - Restart a hole
 - Save holes and unfinished rounds locally
+- Group saved holes into reusable, ordered courses
+- Play a course from start to finish with a running multi-player scorecard
+- Add manual putting strokes and advance to the next hole
+- Review a separate scorecard for every completed course round
 - Export local data as a backup file
 - Import a previously exported backup
 - Work without a backend or account
@@ -143,6 +147,20 @@ Because browser data can be cleared and does not automatically follow the user t
 - Current status
 - Ordered collection of shots
 
+### Course
+
+- Unique identifier and name
+- Ordered collection of saved hole identifiers
+- Creation and update timestamps
+
+### Course round
+
+- Associated course and a snapshot of its ordered holes
+- Separate gameplay round for every hole
+- Current-hole progress and active/completed status
+- Player scorecards, including manually added putting strokes
+- Start, update, and completion timestamps
+
 ### Shot
 
 - Shot number
@@ -170,7 +188,6 @@ The following features are intentionally outside the initial MVP but should rema
 - Lie and terrain types
 - Hazards and out-of-bounds rules
 - Club selection and performance statistics
-- Scorecards and multi-hole courses
 - Direct import from supported golf simulators
 - Mobile companion controls
 - Public course libraries and leaderboards
